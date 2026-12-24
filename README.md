@@ -11,7 +11,7 @@ Standalone interactive 3D cutaway diorama illustrating **ASCE 38-22 Subsurface U
 - **Physical Strike VFX & Shoring:** Adjust **New 24" RCP Invert Depth**, **Excavation Station**, and **OSHA Shoring & Hangers** to trigger realistic vertical clash visuals (electric arc-flash, pressurized yellow gas plume, or blue water-main geyser) and overhead steel I-beam utility support slings.
 - **X-Ray Geological Cutaway:** Toggle **X-Ray Soil** to see cleanly through the front strata wall (asphalt, crushed stone base, urban fill, dense clay) into the trench box, bedding, and laser grade preview.
 - **Dual Unit System:** Live **US Customary / SI Metric** toggle (`ft`/`m`).
-- **Discreet Video Export:** Press `R` (or click the small footer `Rec` trigger) to run a 16-second automated orbit export in `1:1` or `16:9` at `1080p`, `2K`, or `4K`.
+- **Discreet Video Export:** Press `R` (or click the small footer `Rec` trigger) to run a 30-second automated orbit export in `1:1` or `16:9` at `1080p`, `2K`, or `4K`.
 
 ## Local Development
 
