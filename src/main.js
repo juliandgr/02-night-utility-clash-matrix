@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import './style.css';
 
-import { buildNightUtilityDiorama } from './sceneBuilder.js';
-import { evaluateUtilityClashes } from './utilityMath.js';
-import { formatLength, formatSignedLength } from './units.js';
+import { buildUtilityClashDiorama } from './sceneBuilder.js';
+import { evaluateUtilityMatrix } from './utilityMath.js';
+import { formatFt } from './units.js';
 import { ShowcaseRecorder } from './recorder.js';
 
 const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
@@ -14,15 +14,14 @@ const isMobileViewport = () => window.innerWidth <= 780;
 // 1. STATE & PRESETS
 // =========================================================================
 const PRESETS = {
-  pothole: { depthFt: 2.5, offsetFt: -3.0, stationFt: 0.0, bufferFt: 2.0, hydrovac: true, xraySlab: true },
-  tight:   { depthFt: 5.0, offsetFt: 0.25, stationFt: -2.0, bufferFt: 2.0, hydrovac: true, xraySlab: true },
-  strike:  { depthFt: 6.25, offsetFt: 0.25, stationFt: -2.5, bufferFt: 2.0, hydrovac: false, xraySlab: true },
+  qla:    { sueLevel: 'QL-A', pipeInvertFt: 9.8, excavationPct: 74, minClearanceFt: 1.0, shoringSupport: true,  xraySoil: true },
+  blind:  { sueLevel: 'QL-B', pipeInvertFt: 9.4, excavationPct: 58, minClearanceFt: 1.2, shoringSupport: false, xraySoil: true },
+  strike: { sueLevel: 'QL-D', pipeInvertFt: 7.2, excavationPct: 78, minClearanceFt: 1.0, shoringSupport: false, xraySoil: true },
 };
 
 const state = {
-  ...PRESETS.pothole,
-  showBuffers: true,
-  showRain: true,
+  ...PRESETS.qla,
+  showTags: true,
   unitSystem: 'us',
 };
 
@@ -48,9 +47,9 @@ renderer.toneMappingExposure = 1.08;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 container.appendChild(renderer.domElement);
 
-const BASE_FRUSTUM = 36;
+const BASE_FRUSTUM = 37;
 function getEffectiveFrustum(aspect) {
-  return aspect < 1 ? BASE_FRUSTUM / Math.max(0.62, aspect) : BASE_FRUSTUM;
+  return aspect < 1 ? BASE_FRUSTUM / Math.max(0.56, aspect) : BASE_FRUSTUM;
 }
 
 const initAspect = window.innerWidth / window.innerHeight;
@@ -63,7 +62,7 @@ const camera = new THREE.OrthographicCamera(
   0.1,
   240
 );
-camera.position.set(34, 24, 36);
+camera.position.set(24, 22, 38);
 
 function updateFrustum(aspect) {
   const f = getEffectiveFrustum(aspect);
@@ -77,51 +76,60 @@ function updateFrustum(aspect) {
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.065;
-controls.maxPolarAngle = Math.PI / 2.08;
-controls.minPolarAngle = 0.22;
+controls.maxPolarAngle = Math.PI / 2.04;
+controls.minPolarAngle = 0.18;
 controls.minZoom = 0.65;
 controls.maxZoom = 2.6;
-controls.target.set(0.0, -2.5, 0.0);
+controls.target.set(1.5, -1.8, 0.0);
 controls.update();
 
-// Loading screen + scene build + shader warm-up
 const elLoadingScreen = document.getElementById('loading-screen');
 const elLoadingSub = document.getElementById('loading-sub');
-if (elLoadingSub) elLoadingSub.textContent = 'Building urban cutaway…';
+if (elLoadingSub) elLoadingSub.textContent = 'Building nighttime SUE corridor…';
 
-const diorama = buildNightUtilityDiorama(scene, { isMobile: isCoarsePointer });
+const diorama = buildUtilityClashDiorama(scene, { isMobile: isCoarsePointer });
+diorama.update(state, evaluateUtilityMatrix(state), 0);
+renderer.shadowMap.needsUpdate = true;
 
 if (elLoadingSub) elLoadingSub.textContent = 'Compiling shaders…';
 renderer.compile(scene, camera);
 
 // =========================================================================
-// 3. DOM BINDINGS
+// 3. DOM BINDINGS & 3D PROJECTED TAGS
 // =========================================================================
 const elStatusPill = document.getElementById('status-pill');
 const elStatusText = document.getElementById('status-text');
-const elMetricGap = document.getElementById('metric-gap');
-const elMetricUtil = document.getElementById('metric-utility');
-const elMetricDepth = document.getElementById('metric-depth');
-const elMetricBuffer = document.getElementById('metric-buffer');
-const elMetricVac = document.getElementById('metric-vac');
+const elMetricSue = document.getElementById('metric-sue');
+const elMetricInvert = document.getElementById('metric-invert');
+const elMetricClosest = document.getElementById('metric-closest');
+const elMetricUnc = document.getElementById('metric-unc');
+const elMetricSta = document.getElementById('metric-sta');
 const elAdvisory = document.getElementById('panel-advisory');
 
-const ctrlDepth = document.getElementById('ctrl-depth');
-const ctrlOffset = document.getElementById('ctrl-offset');
-const ctrlStation = document.getElementById('ctrl-station');
-const ctrlBuffer = document.getElementById('ctrl-buffer');
+const calloutLayer = document.getElementById('callout-layer');
+const tags = {
+  sue: document.getElementById('tag-sue'),
+  invert: document.getElementById('tag-invert'),
+  closest: document.getElementById('tag-closest'),
+  status: document.getElementById('tag-status'),
+};
 
-const valDepth = document.getElementById('val-depth');
-const valOffset = document.getElementById('val-offset');
-const valStation = document.getElementById('val-station');
-const valBuffer = document.getElementById('val-buffer');
+const ctrlSue = document.getElementById('ctrl-sue');
+const ctrlInvert = document.getElementById('ctrl-invert');
+const ctrlSta = document.getElementById('ctrl-sta');
+const ctrlClear = document.getElementById('ctrl-clear');
+
+const valSue = document.getElementById('val-sue');
+const valInvert = document.getElementById('val-invert');
+const valSta = document.getElementById('val-sta');
+const valClear = document.getElementById('val-clear');
 
 const chkXray = document.getElementById('chk-xray');
-const chkPothole = document.getElementById('chk-pothole');
-const chkBuffers = document.getElementById('chk-buffers');
-const chkRain = document.getElementById('chk-rain');
+const chkShoring = document.getElementById('chk-shoring');
+const chkTags = document.getElementById('chk-tags');
 
 const presetBtns = Array.from(document.querySelectorAll('.preset-btn'));
+const camBtns = Array.from(document.querySelectorAll('.cam-btn'));
 const unitBtns = Array.from(document.querySelectorAll('.unit-toggle button'));
 const controlPanel = document.getElementById('control-panel');
 const btnPanelToggle = document.getElementById('btn-panel-toggle');
@@ -130,74 +138,69 @@ if (isMobileViewport()) {
   controlPanel.classList.add('is-collapsed');
   btnPanelToggle.setAttribute('aria-expanded', 'false');
 }
-
 btnPanelToggle.addEventListener('click', () => {
   const collapsed = controlPanel.classList.toggle('is-collapsed');
   btnPanelToggle.setAttribute('aria-expanded', String(!collapsed));
 });
 
+const CAM_VIEWS = {
+  overview: { pos: new THREE.Vector3(24, 22, 38), target: new THREE.Vector3(1.5, -1.8, 0.0), zoom: 1.0 },
+  profile:  { pos: new THREE.Vector3(0, -1.5, 44), target: new THREE.Vector3(0.0, -3.2, 0.0), zoom: 1.38 },
+  trench:   { pos: new THREE.Vector3(18, 12, 18), target: new THREE.Vector3(3.0, -2.8, 0.2), zoom: 1.6 },
+};
+let camTransition = null;
+controls.addEventListener('start', () => { camTransition = null; });
+camBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const view = CAM_VIEWS[btn.dataset.cam];
+    if (!view) return;
+    camBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
+    camTransition = view;
+  });
+});
+
 function syncReadouts() {
-  valDepth.textContent = formatLength(state.depthFt, state.unitSystem, 2);
-  valOffset.textContent = formatSignedLength(state.offsetFt, state.unitSystem, 2);
-  valStation.textContent = formatSignedLength(state.stationFt, state.unitSystem, 2);
-  valBuffer.textContent = formatLength(state.bufferFt, state.unitSystem, 2);
-  elMetricDepth.textContent = formatLength(state.depthFt, state.unitSystem, 1);
-  elMetricBuffer.textContent = formatLength(state.bufferFt, state.unitSystem, 1);
-  elMetricVac.textContent = state.hydrovac ? 'ON' : 'OFF';
+  const evalRes = evaluateUtilityMatrix(state);
+  valSue.textContent = state.sueLevel;
+  valInvert.textContent = formatFt(state.pipeInvertFt, state.unitSystem);
+  valSta.textContent = `${Math.round(state.excavationPct)}%`;
+  valClear.textContent = formatFt(state.minClearanceFt, state.unitSystem);
+
+  elMetricSue.textContent = state.sueLevel;
+  elMetricInvert.textContent = formatFt(state.pipeInvertFt, state.unitSystem);
+  const cVal = evalRes.closest.clearFt;
+  elMetricClosest.textContent = `${cVal >= 0 ? '+' : ''}${formatFt(cVal, state.unitSystem)}`;
+  elMetricUnc.textContent = `±${formatFt(evalRes.sue.vertUncFt, state.unitSystem)}`;
+  elMetricSta.textContent = `${Math.round(state.excavationPct)}%`;
 }
 
-function clearPresets() {
-  presetBtns.forEach((b) => b.classList.remove('is-active'));
-}
-
+function clearPresets() { presetBtns.forEach((b) => b.classList.remove('is-active')); }
 function applyPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
   Object.assign(state, p);
-  ctrlDepth.value = String(state.depthFt);
-  ctrlOffset.value = String(state.offsetFt);
-  ctrlStation.value = String(state.stationFt);
-  ctrlBuffer.value = String(state.bufferFt);
-  chkPothole.checked = state.hydrovac;
-  chkXray.checked = state.xraySlab;
+  ctrlSue.value = state.sueLevel;
+  ctrlInvert.value = String(state.pipeInvertFt);
+  ctrlSta.value = String(state.excavationPct);
+  ctrlClear.value = String(state.minClearanceFt);
+  chkShoring.checked = state.shoringSupport;
+  chkXray.checked = state.xraySoil;
   presetBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.preset === name));
   renderer.shadowMap.needsUpdate = true;
   syncReadouts();
 }
 
 presetBtns.forEach((b) => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
-
-ctrlDepth.addEventListener('input', () => {
-  state.depthFt = Number(ctrlDepth.value);
-  renderer.shadowMap.needsUpdate = true;
-  clearPresets();
-  syncReadouts();
+ctrlSue.addEventListener('change', () => { state.sueLevel = ctrlSue.value; clearPresets(); renderer.shadowMap.needsUpdate = true; syncReadouts(); });
+ctrlInvert.addEventListener('input', () => { state.pipeInvertFt = Number(ctrlInvert.value); clearPresets(); syncReadouts(); });
+ctrlSta.addEventListener('input', () => { state.excavationPct = Number(ctrlSta.value); clearPresets(); renderer.shadowMap.needsUpdate = true; syncReadouts(); });
+ctrlClear.addEventListener('input', () => { state.minClearanceFt = Number(ctrlClear.value); clearPresets(); syncReadouts(); });
+chkXray.addEventListener('change', () => { state.xraySoil = chkXray.checked; });
+chkShoring.addEventListener('change', () => { state.shoringSupport = chkShoring.checked; clearPresets(); renderer.shadowMap.needsUpdate = true; syncReadouts(); });
+chkTags.addEventListener('change', () => {
+  state.showTags = chkTags.checked;
+  calloutLayer.style.display = state.showTags ? 'block' : 'none';
 });
-ctrlOffset.addEventListener('input', () => {
-  state.offsetFt = Number(ctrlOffset.value);
-  renderer.shadowMap.needsUpdate = true;
-  clearPresets();
-  syncReadouts();
-});
-ctrlStation.addEventListener('input', () => {
-  state.stationFt = Number(ctrlStation.value);
-  renderer.shadowMap.needsUpdate = true;
-  clearPresets();
-  syncReadouts();
-});
-ctrlBuffer.addEventListener('input', () => {
-  state.bufferFt = Number(ctrlBuffer.value);
-  clearPresets();
-  syncReadouts();
-});
-
-chkXray.addEventListener('change', () => (state.xraySlab = chkXray.checked));
-chkPothole.addEventListener('change', () => {
-  state.hydrovac = chkPothole.checked;
-  syncReadouts();
-});
-chkBuffers.addEventListener('change', () => (state.showBuffers = chkBuffers.checked));
-chkRain.addEventListener('change', () => (state.showRain = chkRain.checked));
 
 unitBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -210,7 +213,7 @@ unitBtns.forEach((btn) => {
 syncReadouts();
 
 // =========================================================================
-// 4. DISCREET VIDEO RECORDER & FPS PILL
+// 4. FPS PILL & DISCREET VIDEO RECORDER
 // =========================================================================
 const fpsPill = document.getElementById('fps-pill');
 const fpsDot = document.getElementById('fps-dot');
@@ -240,13 +243,8 @@ const recorder = new ShowcaseRecorder({
   onProgress(p) {
     recordStatusText.textContent = `Recording ${selectedAspect} ${selectedRes.toUpperCase()} orbit… ${Math.round(p * 100)}%`;
   },
-  onComplete() {
-    recordBanner.hidden = true;
-  },
-  onError(msg) {
-    recordBanner.hidden = true;
-    elAdvisory.textContent = msg;
-  },
+  onComplete() { recordBanner.hidden = true; },
+  onError(msg) { recordBanner.hidden = true; elAdvisory.textContent = msg; },
 });
 
 function syncAspectLabels() {
@@ -265,9 +263,7 @@ function openRecordModal() {
   }
   recordModal.hidden = false;
 }
-function closeRecordModal() {
-  recordModal.hidden = true;
-}
+function closeRecordModal() { recordModal.hidden = true; }
 
 aspectBtns.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -286,9 +282,7 @@ resBtns.forEach((btn) => {
 btnFooterRec?.addEventListener('click', openRecordModal);
 btnRecordClose.addEventListener('click', closeRecordModal);
 btnRecordCancel.addEventListener('click', closeRecordModal);
-recordModal.addEventListener('click', (ev) => {
-  if (ev.target === recordModal) closeRecordModal();
-});
+recordModal.addEventListener('click', (ev) => { if (ev.target === recordModal) closeRecordModal(); });
 btnRecordStart.addEventListener('click', () => {
   closeRecordModal();
   recordBanner.hidden = false;
@@ -322,27 +316,24 @@ window.addEventListener('resize', () => {
 });
 
 // =========================================================================
-// 5. MAIN LOOP (ZERO PER-FRAME ALLOCATION)
+// 5. MAIN LOOP + PROJECTED 3D TAGS
 // =========================================================================
-const clashResult = {
-  minGapFt: 99,
-  nearest: diorama.utilities[0],
-  closestBucketPt: new THREE.Vector3(),
-  closestUtilPt: new THREE.Vector3(),
-  _tmpPt: new THREE.Vector3(),
-  _dir: new THREE.Vector3(),
-};
+const _proj = new THREE.Vector3();
+function updateTag(el, anchor, text, status) {
+  if (!el || !state.showTags) return;
+  _proj.copy(anchor).project(camera);
+  const x = (_proj.x * 0.5 + 0.5) * window.innerWidth;
+  const y = (-_proj.y * 0.5 + 0.5) * window.innerHeight;
+  el.style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  el.textContent = text;
+  el.classList.toggle('is-warn', status === 'warn');
+  el.classList.toggle('is-fail', status === 'fail');
+}
 
 let lastHudTick = 0;
 let fpsFrames = 0;
 let fpsSampleStart = performance.now();
 let warmupFrames = 0;
-let latestTelemetry = {
-  minGapFt: 5,
-  nearestName: 'FIBER',
-  isStrike: false,
-  isWarn: false,
-};
 
 function animate(nowMs) {
   requestAnimationFrame(animate);
@@ -359,62 +350,45 @@ function animate(nowMs) {
     fpsDot.classList.toggle('is-low', fps < 30);
   }
 
-  diorama.update(state, timeSec);
-  evaluateUtilityClashes(
-    diorama.bucketEdge,
-    diorama.bucketHalfWidth,
-    diorama.utilities,
-    clashResult
-  );
-  const status = diorama.applyClashVisuals(clashResult, state, timeSec);
+  const evalRes = evaluateUtilityMatrix(state);
+  diorama.update(state, evalRes, timeSec);
 
-  latestTelemetry.minGapFt = clashResult.minGapFt;
-  latestTelemetry.nearestName = clashResult.nearest.shortName;
-  latestTelemetry.isStrike = status.isStrike;
-  latestTelemetry.isWarn = status.isWarn;
-
-  if (nowMs - lastHudTick > 80) {
+  if (nowMs - lastHudTick > 90) {
     lastHudTick = nowMs;
-    elMetricGap.textContent = formatLength(clashResult.minGapFt, state.unitSystem, 1);
-    elMetricUtil.textContent = clashResult.nearest.shortName;
-
     elStatusPill.classList.remove('is-clear', 'is-caution', 'is-danger');
-    if (status.isStrike) {
-      elStatusPill.classList.add('is-danger');
-      elStatusText.textContent = `Strike Risk · ${clashResult.nearest.name}`;
-      elAdvisory.textContent = `Bucket cutting edge contacted the ${clashResult.nearest.name} (${formatLength(clashResult.minGapFt, state.unitSystem)} gap). Stop excavation and coordinate with the utility owner / 811.`;
-    } else if (status.isWarn) {
-      elStatusPill.classList.add('is-caution');
-      elStatusText.textContent = `Inside Buffer · ${clashResult.nearest.shortName}`;
-      elAdvisory.textContent = `Within ${formatLength(state.bufferFt, state.unitSystem)} conceptual tolerance buffer of ${clashResult.nearest.name}. ${state.hydrovac ? 'Hydrovac exposure active — hand dig / vacuum only.' : 'Hydrovac OFF — blind excavation risk elevated.'}`;
-    } else {
-      elStatusPill.classList.add('is-clear');
-      elStatusText.textContent = 'Clear of Tolerance Zone';
-      elAdvisory.textContent = state.hydrovac
-        ? 'Bucket remains outside APWA tolerance sleeves with hydrovac pothole verification active.'
-        : 'Hydrovac potholing is OFF. Underground line locations are conceptual only — verify via 811/vacuum excavation.';
-    }
+    if (evalRes.overallStatus === 'fail') elStatusPill.classList.add('is-danger');
+    else if (evalRes.overallStatus === 'warn') elStatusPill.classList.add('is-caution');
+    else elStatusPill.classList.add('is-clear');
+    elStatusText.textContent = evalRes.statusLabel;
+    elAdvisory.textContent = evalRes.advisory;
   }
 
   if (recorder.recording) {
-    recorder.tick({
-      camera,
-      controls,
-      scene,
-      state,
-      telemetry: latestTelemetry,
-      updateFrustum,
-    });
+    recorder.tick({ camera, controls, scene, state, evalRes, updateFrustum });
   } else {
+    if (camTransition) {
+      camera.position.lerp(camTransition.pos, 0.12);
+      controls.target.lerp(camTransition.target, 0.12);
+      camera.zoom = THREE.MathUtils.lerp(camera.zoom, camTransition.zoom, 0.12);
+      camera.updateProjectionMatrix();
+      if (camera.position.distanceTo(camTransition.pos) < 0.12 && Math.abs(camera.zoom - camTransition.zoom) < 0.02) {
+        camTransition = null;
+      }
+    }
     controls.update();
     renderer.render(scene, camera);
+
+    const cl = evalRes.closest;
+    const clSign = cl.clearFt >= 0 ? '+' : '';
+    updateTag(tags.sue, diorama.anchors.sue, evalRes.sue.label, evalRes.sue.verified ? 'ok' : 'warn');
+    updateTag(tags.invert, diorama.anchors.invert, `24" RCP Inv ${formatFt(state.pipeInvertFt, state.unitSystem)}`, evalRes.overallStatus);
+    updateTag(tags.closest, diorama.anchors.closest, `${cl.name} ${clSign}${formatFt(cl.clearFt, state.unitSystem)}`, cl.status === 'strike' || cl.status === 'clash' ? 'fail' : cl.status === 'ok' ? 'ok' : 'warn');
+    updateTag(tags.status, diorama.anchors.status, `Trench ${Math.round(state.excavationPct)}%`, evalRes.overallStatus);
   }
 
   if (warmupFrames < 3) {
     warmupFrames++;
-    if (warmupFrames === 2 && elLoadingScreen) {
-      elLoadingScreen.classList.add('is-hidden');
-    }
+    if (warmupFrames === 2 && elLoadingScreen) elLoadingScreen.classList.add('is-hidden');
   }
 }
 

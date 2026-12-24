@@ -1,15 +1,13 @@
-export const FT_TO_M = 0.3048;
-
-export function formatLength(feet, unitSystem, decimals = 1) {
+export function formatFt(ft, unitSystem, dec = 1) {
   if (unitSystem === 'si') {
-    return `${(feet * FT_TO_M).toFixed(decimals)} m`;
+    return `${(ft * 0.3048).toFixed(dec)} m`;
   }
-  return `${feet.toFixed(decimals)} ft`;
+  return `${ft.toFixed(dec)} ft`;
 }
 
-export function formatSignedLength(feet, unitSystem, decimals = 1) {
-  const val = unitSystem === 'si' ? feet * FT_TO_M : feet;
-  const suffix = unitSystem === 'si' ? 'm' : 'ft';
-  const sign = val > 0.01 ? '+' : '';
-  return `${sign}${val.toFixed(decimals)} ${suffix}`;
+export function formatIn(inches, unitSystem) {
+  if (unitSystem === 'si') {
+    return `${(inches * 25.4).toFixed(0)} mm`;
+  }
+  return `${inches.toFixed(0)} in`;
 }

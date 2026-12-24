@@ -1,17 +1,29 @@
-import { formatLength } from './units.js';
+import { formatFt } from './units.js';
 
-function pickSupportedMime() {
+const PRESETS = {
+  '1:1': {
+    '1080p': { w: 1080, h: 1080, fps: 30, bps: 16_000_000 },
+    '2k':    { w: 1440, h: 1440, fps: 30, bps: 28_000_000 },
+    '4k':    { w: 2160, h: 2160, fps: 30, bps: 48_000_000 },
+  },
+  '16:9': {
+    '1080p': { w: 1920, h: 1080, fps: 30, bps: 16_000_000 },
+    '2k':    { w: 2560, h: 1440, fps: 30, bps: 28_000_000 },
+    '4k':    { w: 3840, h: 2160, fps: 30, bps: 48_000_000 },
+  },
+};
+
+function pickMimeType() {
   const candidates = [
     'video/webm;codecs=h264',
     'video/mp4;codecs=avc1.42E01E',
     'video/webm;codecs=vp8',
-    'video/webm',
     'video/webm;codecs=vp9',
+    'video/webm',
     'video/mp4',
   ];
-  if (typeof MediaRecorder === 'undefined') return '';
-  for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) return type;
+  for (const m of candidates) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return m;
   }
   return '';
 }
@@ -22,214 +34,146 @@ export class ShowcaseRecorder {
     this.onProgress = onProgress;
     this.onComplete = onComplete;
     this.onError = onError;
-
     this.recording = false;
-    this.aspectMode = '1:1';
-    this.resMode = '2k';
-    this.durationMs = 16000;
-    this.startTime = 0;
-
-    this.compCanvas = document.createElement('canvas');
-    this.ctx = this.compCanvas.getContext('2d', { alpha: false });
-    this.recorder = null;
-    this.chunks = [];
-    this.mimeType = '';
-
-    this.savedSize = { w: window.innerWidth, h: window.innerHeight };
-    this.savedPixelRatio = 1;
-    this.savedCamPose = null;
+    this.durationSec = 16;
+    this._mediaRecorder = null;
+    this._chunks = [];
+    this._compCanvas = null;
+    this._compCtx = null;
+    this._saved = null;
+    this._startTime = 0;
+    this._aspectMode = '1:1';
+    this._resMode = '2k';
+    this._cfg = PRESETS['1:1']['2k'];
   }
 
-  getPresetConfig(aspectMode, resMode = '2k') {
-    const table = {
-      '1080p': { '1:1': { w: 1080, h: 1080 }, '16:9': { w: 1920, h: 1080 }, bitrate: 16_000_000 },
-      '2k':    { '1:1': { w: 1440, h: 1440 }, '16:9': { w: 2560, h: 1440 }, bitrate: 28_000_000 },
-      '4k':    { '1:1': { w: 2160, h: 2160 }, '16:9': { w: 3840, h: 2160 }, bitrate: 48_000_000 },
-    };
-    const row = table[resMode] || table['2k'];
-    const dims = row[aspectMode] || row['1:1'];
-    return { w: dims.w, h: dims.h, bitrate: row.bitrate };
+  getPresetConfig(aspectMode, resMode) {
+    return (PRESETS[aspectMode] || PRESETS['1:1'])[resMode] || PRESETS['1:1']['2k'];
   }
 
   start({ aspectMode, resMode = '2k', camera, controls, updateFrustum }) {
     if (this.recording) return;
-    const mime = pickSupportedMime();
-    if (!mime) {
+    const mimeType = pickMimeType();
+    if (!mimeType) {
       this.onError?.('MediaRecorder is not supported in this browser.');
       return;
     }
 
-    this.aspectMode = aspectMode;
-    this.resMode = resMode;
-    this.mimeType = mime;
-    const { w, h, bitrate } = this.getPresetConfig(aspectMode, resMode);
-    this.compCanvas.width = w;
-    this.compCanvas.height = h;
-    this.ctx.imageSmoothingEnabled = true;
-    this.ctx.imageSmoothingQuality = 'high';
+    this._aspectMode = aspectMode;
+    this._resMode = resMode;
+    this._cfg = this.getPresetConfig(aspectMode, resMode);
+    const { w, h, fps, bps } = this._cfg;
 
-    this.savedSize = { w: window.innerWidth, h: window.innerHeight };
-    this.savedPixelRatio = this.renderer.getPixelRatio();
-    this.savedCamPose = {
-      pos: camera.position.clone(),
+    this._saved = {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      pixelRatio: this.renderer.getPixelRatio(),
+      camPos: camera.position.clone(),
       target: controls.target.clone(),
+      zoom: camera.zoom,
+      controlsEnabled: controls.enabled,
     };
+
+    this._compCanvas = document.createElement('canvas');
+    this._compCanvas.width = w;
+    this._compCanvas.height = h;
+    this._compCtx = this._compCanvas.getContext('2d', { alpha: false });
 
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(w, h, false);
     updateFrustum(w / h);
+    camera.zoom = aspectMode === '1:1' ? 0.92 : 1.02;
+    camera.updateProjectionMatrix();
+    controls.enabled = false;
 
-    const stream = this.compCanvas.captureStream(30);
-    this.chunks = [];
-
+    const stream = this._compCanvas.captureStream(fps);
+    this._chunks = [];
     try {
-      this.recorder = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: bitrate,
-      });
+      this._mediaRecorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bps });
     } catch {
-      this.recorder = new MediaRecorder(stream);
-      this.mimeType = this.recorder.mimeType || 'video/webm';
+      this._mediaRecorder = new MediaRecorder(stream);
     }
 
-    this.recorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) this.chunks.push(ev.data);
+    this._mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) this._chunks.push(ev.data);
     };
-
-    this.recorder.onstop = () => {
-      const ext = this.mimeType.includes('mp4') ? 'mp4' : 'webm';
-      const blob = new Blob(this.chunks, { type: this.mimeType || 'video/webm' });
+    this._mediaRecorder.onstop = () => {
+      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+      const blob = new Blob(this._chunks, { type: mimeType || 'video/webm' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      a.download = `utility-clash-matrix-${this.aspectMode.replace(':', 'x')}-${this.resMode}-${stamp}.${ext}`;
+      a.download = `night-utility-clash-${aspectMode.replace(':', 'x')}-${resMode}.${ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      this.onComplete?.(ext);
+      this.onComplete?.();
     };
 
+    this._startTime = performance.now();
     this.recording = true;
-    this.startTime = performance.now();
-    this.recorder.start(250);
+    this._mediaRecorder.start(250);
   }
 
-  tick({ camera, controls, scene, state, telemetry, updateFrustum }) {
-    if (!this.recording) return false;
-    const elapsed = performance.now() - this.startTime;
-    const progress = Math.min(1, elapsed / this.durationMs);
+  tick({ camera, controls, scene, state, evalRes, updateFrustum }) {
+    if (!this.recording) return;
+    const elapsed = (performance.now() - this._startTime) / 1000;
+    const p = Math.min(1, elapsed / this.durationSec);
+    this.onProgress?.(p);
 
-    const angle = progress * Math.PI * 2 + Math.PI * 0.2;
-    const radius = 44;
-    const y = 26 + Math.sin(progress * Math.PI * 2) * 3.0;
-    camera.position.set(
-      controls.target.x + Math.cos(angle) * radius,
-      y,
-      controls.target.z + Math.sin(angle) * radius
-    );
+    // Smooth front-facing aerial showcase sweep so storefronts never occlude the cutaway!
+    const ease = 0.5 - 0.5 * Math.cos(p * Math.PI);
+    const az = -Math.PI * 0.24 + ease * Math.PI * 0.48;
+    const r = 46;
+    const y = 26 + Math.sin(p * Math.PI * 2) * 2.5;
+    controls.target.set(0, -1.2, 0.5);
+    camera.position.set(Math.sin(az) * r, y, Math.cos(az) * r);
     camera.lookAt(controls.target);
 
     this.renderer.render(scene, camera);
 
-    const w = this.compCanvas.width;
-    const h = this.compCanvas.height;
-    const ctx = this.ctx;
+    const ctx = this._compCtx;
+    const { w, h } = this._cfg;
     ctx.drawImage(this.renderer.domElement, 0, 0, w, h);
 
-    const scale = h / 1080;
-    const pad = Math.round(36 * scale);
-
+    const s = h / 1080;
     ctx.save();
-    ctx.fillStyle = 'rgba(13, 21, 31, 0.82)';
-    this.#roundRect(ctx, pad, pad, Math.round(400 * scale), Math.round(84 * scale), Math.round(12 * scale));
-    ctx.fill();
-
-    ctx.fillStyle = '#9BC2E8';
-    ctx.font = `600 ${Math.round(13 * scale)}px "IBM Plex Mono", monospace`;
-    ctx.fillText('CONCEPTUAL FIELD SIMULATION', pad + 18 * scale, pad + 28 * scale);
-
-    ctx.fillStyle = '#F2F6FA';
-    ctx.font = `700 ${Math.round(24 * scale)}px "Space Grotesk", sans-serif`;
-    ctx.fillText('Utility Clash Matrix', pad + 18 * scale, pad + 60 * scale);
-
-    const barH = Math.round(62 * scale);
-    const barY = h - pad - barH;
-    ctx.fillStyle = 'rgba(13, 21, 31, 0.84)';
-    this.#roundRect(ctx, pad, barY, w - pad * 2, barH, Math.round(12 * scale));
-    ctx.fill();
-
-    const statusColor = telemetry.isStrike
-      ? '#F25A4B'
-      : telemetry.isWarn
-      ? '#F5B83D'
-      : '#42D0DD';
-
-    const statusText = telemetry.isStrike
-      ? `STRIKE RISK: ${telemetry.nearestName.toUpperCase()}`
-      : telemetry.isWarn
-      ? 'INSIDE BUFFER ZONE'
-      : 'CLEAR OF BUFFER';
-
-    ctx.fillStyle = statusColor;
+    ctx.fillStyle = 'rgba(16, 22, 30, 0.90)';
     ctx.beginPath();
-    ctx.arc(pad + 26 * scale, barY + barH / 2, 6 * scale, 0, Math.PI * 2);
+    ctx.roundRect(28 * s, 26 * s, 540 * s, 88 * s, 12 * s);
     ctx.fill();
-
-    ctx.font = `600 ${Math.round(16 * scale)}px "IBM Plex Mono", monospace`;
-    ctx.fillText(statusText, pad + 42 * scale, barY + 37 * scale);
-
-    const readout = `GAP ${formatLength(telemetry.minGapFt, state.unitSystem)}  ·  DEPTH ${formatLength(state.depthFt, state.unitSystem)}  ·  BUF ${formatLength(state.bufferFt, state.unitSystem)}`;
-    ctx.fillStyle = '#E5EEF5';
-    ctx.font = `500 ${Math.round(15 * scale)}px "IBM Plex Mono", monospace`;
-    ctx.fillText(readout, w - pad - 20 * scale - ctx.measureText(readout).width, barY + 37 * scale);
-
-    ctx.fillStyle = 'rgba(235, 243, 250, 0.72)';
-    ctx.font = `500 ${Math.round(11 * scale)}px "IBM Plex Mono", monospace`;
+    ctx.fillStyle = '#F2F6FA';
+    ctx.font = `600 ${Math.round(24 * s)}px "Space Grotesk", sans-serif`;
+    ctx.fillText('Night Utility Clash Matrix', 48 * s, 64 * s);
+    ctx.fillStyle = '#9FB3C8';
+    ctx.font = `500 ${Math.round(16 * s)}px "IBM Plex Mono", monospace`;
     ctx.fillText(
-      'Educational visualization only — always contact 811 and follow utility owner requirements. · Created by Julian Gomez',
-      pad + 6 * scale,
-      h - Math.round(pad * 0.34)
+      `${state.sueLevel}  ·  Invert ${formatFt(state.pipeInvertFt, state.unitSystem)}  ·  ${evalRes.statusLabel}`,
+      48 * s,
+      94 * s
     );
     ctx.restore();
 
-    this.onProgress?.(progress);
-
-    if (progress >= 1) {
-      this.stop({ camera, controls, updateFrustum });
-      return false;
-    }
-    return true;
+    if (p >= 1) this.stop({ camera, controls, updateFrustum });
   }
 
   stop({ camera, controls, updateFrustum }) {
     if (!this.recording) return;
     this.recording = false;
-    if (this.recorder && this.recorder.state !== 'inactive') {
-      this.recorder.stop();
+    if (this._mediaRecorder && this._mediaRecorder.state !== 'inactive') {
+      this._mediaRecorder.stop();
     }
-    this.renderer.setPixelRatio(this.savedPixelRatio);
-    this.renderer.setSize(this.savedSize.w, this.savedSize.h, true);
-    updateFrustum(this.savedSize.w / this.savedSize.h);
-    if (this.savedCamPose) {
-      camera.position.copy(this.savedCamPose.pos);
-      controls.target.copy(this.savedCamPose.target);
+    if (this._saved) {
+      this.renderer.setPixelRatio(this._saved.pixelRatio);
+      this.renderer.setSize(this._saved.width, this._saved.height, true);
+      updateFrustum(this._saved.width / this._saved.height);
+      camera.position.copy(this._saved.camPos);
+      controls.target.copy(this._saved.target);
+      camera.zoom = this._saved.zoom;
+      camera.updateProjectionMatrix();
+      controls.enabled = this._saved.controlsEnabled;
       controls.update();
     }
-  }
-
-  #roundRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
   }
 }

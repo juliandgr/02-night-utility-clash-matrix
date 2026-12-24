@@ -1,17 +1,17 @@
-# Utility Clash Matrix — Night Excavation Diorama
+# Night Utility Clash Matrix
 
-Interactive 3D web visualization illustrating conceptual subsurface APWA utility conflicts, tolerance buffer zones, hydrovac potholing shafts, and excavation clash risk beneath a floodlit nighttime urban corridor.
+Standalone interactive 3D cutaway diorama illustrating **ASCE 38-22 Subsurface Utility Engineering (SUE)** quality levels (`QL-D`, `QL-B`, `QL-A`), APWA 811 surface locate paint vs. hydrovac daylighting potholing, and vertical clearance conflicts when excavating a new 24-in RCP storm drain trench across 5 buried urban utilities.
 
-> **Disclaimer:** Conceptual educational visualization only. Not intended for utility locate verification, excavation sign-off, engineering design, or PE certification. Always contact 811, follow project plans, and comply with utility owner requirements.
+> **Educational visualization only** — not for SUE certification, 811 locate clearance, or PE sign-off. Always verify subsurface utility locations per state 811 laws, approved SUE plans, and the Engineer of Record.
 
 ## Features
 
-- **Nighttime Urban Cutaway Biome:** Matte low-poly Three.js diorama with deep slate-indigo sky, warm portable work-zone light towers, wet asphalt sheen, sidewalk & building massing, falling drizzle streaks, and a toggleable X-ray subsurface cutaway slab.
-- **APWA 5-Line Subsurface Matrix:** Color-coded crossing utilities — Fiber (`#F28336`), Gas (`#F5C542`), Electric (`#EF4444`), Pressurized Water (`#3898EC`), and Sanitary Force Main (`#37B86A`) — with adjustable tolerance buffer sleeves and hydrovac pothole shafts.
-- **Real-Time 3D Clash Telemetry:** Zero-allocation point-to-segment distance checks from the articulated mini-excavator bucket cutting edge to each pipe's outer surface (`OD/2`), triggering utility-specific hazard plumes on direct strike.
-- **Performance & Mobile-First UX:** Cached shadow map (`shadowMap.autoUpdate = false`), capped Retina DPR (`1.5`), zero live-HUD backdrop blurs, loading warm-up screen, click-to-minimize FPS pill, single-row mobile telemetry bar, and compact bottom-sheet controls.
-- **US Customary / SI Metric Units:** Live top-bar toggle (`US` / `SI`).
-- **Showcase Video Export:** Built-in `MediaRecorder` compositor (`R` shortcut or discreet footer `Rec` trigger) supporting **1:1** / **16:9** at **1080p / 2K / 4K** with hardware-preferred H.264/VP8 encoding.
+- **ASCE 38-22 SUE Quality Levels:** Switch between **QL-D (Records Only, ±1.5 ft)**, **QL-B (811 Surface Paint, ±1.1 ft vertical uncertainty)**, and **QL-A (Hydrovac Potholing, ±0.1 ft)** to watch subsurface uncertainty clouds collapse as circular daylighting shafts expose each crossing pipe.
+- **5-Line APWA Utility Matrix:** Red `13.8 kV Electric` duct bank, Orange `Fiber Telecom`, Yellow `6" HP Gas Main`, Blue `12" Water Main`, and Green `15" Sanitary Sewer` crossing a longitudinal `24" RCP` storm drain trench.
+- **Physical Strike VFX & Shoring:** Adjust **New 24" RCP Invert Depth**, **Excavation Station**, and **OSHA Shoring & Hangers** to trigger realistic vertical clash visuals (electric arc-flash, pressurized yellow gas plume, or blue water-main geyser) and overhead steel I-beam utility support slings.
+- **X-Ray Geological Cutaway:** Toggle **X-Ray Soil** to see cleanly through the front strata wall (asphalt, crushed stone base, urban fill, dense clay) into the trench box, bedding, and laser grade preview.
+- **Dual Unit System:** Live **US Customary / SI Metric** toggle (`ft`/`m`).
+- **Discreet Video Export:** Press `R` (or click the small footer `Rec` trigger) to run a 16-second automated orbit export in `1:1` or `16:9` at `1080p`, `2K`, or `4K`.
 
 ## Local Development
 
@@ -20,15 +20,9 @@ npm install
 npm run dev
 ```
 
-Build for static deployment (`base: './'`):
+Build for static hosting (`base: './'`):
 
 ```bash
 npm run build
 npm run preview
 ```
-
-## Tech Stack
-
-- Vanilla JavaScript (ES Modules)
-- [Three.js](https://threejs.org/) (`WebGLRenderer`, `OrthographicCamera`, `OrbitControls`, `PCFSoftShadowMap`, `ACESFilmicToneMapping`)
-- [Vite](https://vite.dev/) (`base: './'`)

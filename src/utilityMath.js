@@ -1,71 +1,188 @@
-import * as THREE from 'three';
-
-// Scale: 1 scene unit = 1 ft for super clean subsurface depth accuracy
-export const SCENE_UNITS_PER_FT = 1.0;
-
-// Reusable scratch vectors (zero per-frame GC allocation)
-const _ab = new THREE.Vector3();
-const _ap = new THREE.Vector3();
-const _cand = new THREE.Vector3();
-
 /**
- * Closest point on segment (a -> b) to point p. Writes into out.
+ * Conceptual ASCE 38-22 Subsurface Utility Engineering (SUE) & Vertical Clash Matrix
+ * (educational visualization only).
+ *
+ * Models a proposed 24-in (2.0 ft OD) RCP storm drain trench advancing longitudinally
+ * across 5 perpendicular APWA color-coded urban utilities:
+ *   - Red:    13.8 kV Electric Duct Bank (shallow, 3.2 ft crown cover)
+ *   - Orange: Fiber Optic Telecom Conduit (4.1 ft crown cover)
+ *   - Yellow: 6-in High-Pressure Steel Gas Main (5.2 ft crown cover)
+ *   - Blue:   12-in Ductile Iron Water Main (6.4 ft crown cover)
+ *   - Green:  15-in VCP Sanitary Sewer (8.6 ft crown cover)
+ *
+ * SUE Quality Levels (ASCE 38-22):
+ *   - QL-D: Records only (vertical uncertainty ±1.5 ft, horizontal ±2.5 ft)
+ *   - QL-B: 811 Surface geophysics / paint marks (horizontal ±1.0 ft, vertical still ±1.1 ft!)
+ *   - QL-A: Hydrovac potholing / test holes (exact daylighted depth, ±0.1 ft)
  */
-function closestPointOnSegment(p, a, b, out) {
-  _ab.subVectors(b, a);
-  _ap.subVectors(p, a);
-  const lenSq = _ab.lengthSq();
-  if (lenSq < 1e-8) {
-    out.copy(a);
-    return out;
-  }
-  const t = Math.max(0, Math.min(1, _ap.dot(_ab) / lenSq));
-  return out.copy(a).addScaledVector(_ab, t);
-}
 
-/**
- * Evaluates live 3D edge-to-edge gap from the excavator bucket cutting edge
- * to every APWA utility pipe OD (subtracting pipe outer radius).
- */
-export function evaluateUtilityClashes(bucketPoint, bucketHalfWidth, utilities, outResult) {
-  let minGapFt = Infinity;
-  let nearestUtil = utilities[0];
-  let bestBucketPt = outResult.closestBucketPt;
-  let bestUtilPt = outResult.closestUtilPt;
+export const UTILITIES = [
+  {
+    id: 'electric',
+    name: '13.8 kV Electric',
+    apwaColor: '#E54238',
+    xWorld: -12.0,
+    stationPct: 18,
+    crownDepthFt: 2.6,
+    diameterFt: 0.9,
+    hazardType: 'arc',
+  },
+  {
+    id: 'telecom',
+    name: 'Fiber Telecom',
+    apwaColor: '#F0882C',
+    xWorld: -6.0,
+    stationPct: 35,
+    crownDepthFt: 3.6,
+    diameterFt: 0.6,
+    hazardType: 'cut',
+  },
+  {
+    id: 'gas',
+    name: '6" HP Gas Main',
+    apwaColor: '#F2C529',
+    xWorld: 0.0,
+    stationPct: 52,
+    crownDepthFt: 4.5,
+    diameterFt: 0.55,
+    hazardType: 'gas',
+  },
+  {
+    id: 'water',
+    name: '12" Water Main',
+    apwaColor: '#2E8CE6',
+    xWorld: 6.2,
+    stationPct: 70,
+    crownDepthFt: 5.5,
+    diameterFt: 1.0,
+    hazardType: 'geyser',
+  },
+  {
+    id: 'sewer',
+    name: '15" Sanitary Sewer',
+    apwaColor: '#36B368',
+    xWorld: 12.2,
+    stationPct: 86,
+    crownDepthFt: 11.2,
+    diameterFt: 1.25,
+    hazardType: 'sewer',
+  },
+];
 
-  // Test 3 sample points across bucket width (left tooth, center, right tooth)
-  for (let u = 0; u < utilities.length; u++) {
-    const util = utilities[u];
-    const r = util.radiusUnits;
+export const SUE_META = {
+  'QL-D': { label: 'QL-D (Records Only)', vertUncFt: 1.5, horizUncFt: 2.4, verified: false },
+  'QL-B': { label: 'QL-B (811 Paint)', vertUncFt: 1.1, horizUncFt: 1.0, verified: false },
+  'QL-A': { label: 'QL-A (Hydrovac)', vertUncFt: 0.1, horizUncFt: 0.15, verified: true },
+};
 
-    for (let s = -1; s <= 1; s++) {
-      const sampleX = bucketPoint.x + s * bucketHalfWidth * 0.45;
-      const sampleZ = bucketPoint.z;
-      const sampleY = bucketPoint.y;
+export function evaluateUtilityMatrix(state) {
+  const sue = SUE_META[state.sueLevel] || SUE_META['QL-B'];
+  const rcpDiaFt = 2.0; // Proposed 24-in RCP storm drain OD
+  const rcpInvertFt = state.pipeInvertFt;
+  const rcpCrownFt = rcpInvertFt - rcpDiaFt;
 
-      _cand.set(sampleX, sampleY, sampleZ);
-      closestPointOnSegment(_cand, util.start, util.end, outResult._tmpPt);
+  // Trench excavation front reaches up to stationPct
+  const activeStation = state.excavationPct;
 
-      const centerDist = _cand.distanceTo(outResult._tmpPt);
-      const surfaceGap = Math.max(0, centerDist - r);
+  const results = UTILITIES.map((u) => {
+    const uTop = u.crownDepthFt;
+    const uBot = u.crownDepthFt + u.diameterFt;
 
-      if (surfaceGap < minGapFt) {
-        minGapFt = surfaceGap;
-        nearestUtil = util;
-        bestBucketPt.copy(_cand);
-        // Point on pipe surface facing the bucket
-        outResult._dir.subVectors(_cand, outResult._tmpPt);
-        if (outResult._dir.lengthSq() > 1e-6) {
-          outResult._dir.normalize();
-          bestUtilPt.copy(outResult._tmpPt).addScaledVector(outResult._dir, r);
-        } else {
-          bestUtilPt.copy(outResult._tmpPt);
-        }
-      }
+    // Exact clear vertical separation between outer walls of new 24-in RCP and crossing utility
+    // Positive = separated; Negative = direct physical intersection (CLASH!)
+    let clearFt;
+    if (rcpCrownFt >= uBot) {
+      // New storm pipe passes BELOW crossing utility
+      clearFt = rcpCrownFt - uBot;
+    } else if (uTop >= rcpInvertFt) {
+      // New storm pipe passes ABOVE crossing utility
+      clearFt = uTop - rcpInvertFt;
+    } else {
+      // Direct physical overlap!
+      const overlap = Math.min(rcpInvertFt, uBot) - Math.max(rcpCrownFt, uTop);
+      clearFt = -overlap;
     }
+
+    const reached = activeStation >= u.stationPct - 4;
+    const exposedInTrench = reached && rcpInvertFt >= uTop;
+
+    // Conservative clearance accounting for SUE vertical uncertainty envelope
+    const worstCaseClearFt = clearFt - sue.vertUncFt;
+
+    let status = 'ok';
+    if (clearFt < 0 && reached) {
+      status = 'strike'; // active physical strike!
+    } else if (clearFt < 0) {
+      status = 'clash'; // planned grade clashes ahead of excavator
+    } else if (clearFt < state.minClearanceFt) {
+      status = 'tight';
+    } else if (!sue.verified && worstCaseClearFt < state.minClearanceFt) {
+      status = 'unverified';
+    }
+
+    // Check if an exposed crossing pipe overhead lacks hanger support
+    const needsSupport = exposedInTrench && clearFt >= 0 && !state.shoringSupport;
+
+    return {
+      ...u,
+      uTop,
+      uBot,
+      clearFt,
+      worstCaseClearFt,
+      reached,
+      exposedInTrench,
+      needsSupport,
+      status,
+    };
+  });
+
+  // Find worst / governing utility conflict
+  const struck = results.find((r) => r.status === 'strike') || null;
+  const clashed = results.find((r) => r.status === 'clash') || null;
+  const tight = results.find((r) => r.status === 'tight') || null;
+  const unsupported = results.find((r) => r.needsSupport) || null;
+  const unverified = results.find((r) => r.status === 'unverified') || null;
+
+  // Closest utility vertically across the corridor
+  const closest = results.reduce((best, r) => (r.clearFt < best.clearFt ? r : best), results[0]);
+
+  let overallStatus = 'ok';
+  let statusLabel = 'Clear & Verified';
+  let advisory = `All 5 APWA crossings maintain ≥ ${state.minClearanceFt.toFixed(1)} ft vertical separation under QL-A hydrovac verification with OSHA shoring active.`;
+
+  if (struck) {
+    overallStatus = 'fail';
+    statusLabel = `STRIKE: ${struck.name}`;
+    advisory = `Active trench at ${rcpInvertFt.toFixed(1)} ft invert directly struck ${struck.name} (${struck.uTop.toFixed(1)}–${struck.uBot.toFixed(1)} ft). Stop digging, adjust storm grade, and pothole to QL-A.`;
+  } else if (clashed) {
+    overallStatus = 'fail';
+    statusLabel = `CLASH AHEAD: ${clashed.name}`;
+    advisory = `Proposed 24" RCP grade (${rcpCrownFt.toFixed(1)}–${rcpInvertFt.toFixed(1)} ft) directly intersects ${clashed.name} ahead. Lower or raise pipe invert before advancing trench.`;
+  } else if (unsupported) {
+    overallStatus = 'warn';
+    statusLabel = 'Unsupported Crossing';
+    advisory = `${unsupported.name} is exposed spanning the open trench without overhead steel hanger support. Enable OSHA Shoring & Hangers.`;
+  } else if (tight) {
+    overallStatus = 'warn';
+    statusLabel = 'Tight Clearance';
+    advisory = `Vertical separation to ${tight.name} is ${tight.clearFt.toFixed(2)} ft (< ${state.minClearanceFt.toFixed(1)} ft ref). Review concrete cradle or utility relocation with EOR.`;
+  } else if (unverified) {
+    overallStatus = 'warn';
+    statusLabel = `Blind Dig (${state.sueLevel})`;
+    advisory = `${sue.label} carries ±${sue.vertUncFt.toFixed(1)} ft vertical uncertainty overlapping ${unverified.name}. Switch to QL-A Hydrovac Potholing to verify exact depth.`;
   }
 
-  outResult.minGapFt = minGapFt;
-  outResult.nearest = nearestUtil;
-  return outResult;
+  return {
+    sue,
+    rcpCrownFt,
+    rcpInvertFt,
+    rcpDiaFt,
+    utilities: results,
+    struck,
+    clashed,
+    closest,
+    overallStatus,
+    statusLabel,
+    advisory,
+  };
 }

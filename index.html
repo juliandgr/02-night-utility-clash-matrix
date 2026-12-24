@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self';" />
     <meta name="referrer" content="no-referrer" />
-    <title>Utility Clash Matrix — Night Excavation Diorama</title>
+    <title>Night Utility Clash Matrix — ASCE 38-22 SUE Cutaway Diorama</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,23 +17,31 @@
     <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
       <div class="loading-card">
         <div class="loading-spinner" aria-hidden="true"></div>
-        <span class="loading-title">Utility Clash Matrix</span>
-        <span class="loading-sub" id="loading-sub">Preparing night excavation scene…</span>
+        <span class="loading-title">Night Utility Clash Matrix</span>
+        <span class="loading-sub" id="loading-sub">Preparing urban SUE cutaway…</span>
       </div>
     </div>
 
     <div id="canvas-container"></div>
 
+    <!-- Projected 3D Engineering Callout Layer -->
+    <div id="callout-layer" class="callout-layer" aria-hidden="true">
+      <div class="scene-tag" id="tag-sue">QL-A Hydrovac</div>
+      <div class="scene-tag" id="tag-invert">24" RCP Invert 9.8 ft</div>
+      <div class="scene-tag" id="tag-closest">Water +1.3 ft</div>
+      <div class="scene-tag" id="tag-status">Trench 74%</div>
+    </div>
+
     <!-- Top Header -->
     <header class="hud-header">
       <div class="title-block">
         <span class="eyebrow">Conceptual Field Simulation</span>
-        <h1>Utility Clash Matrix</h1>
+        <h1>Night Utility Clash Matrix</h1>
       </div>
       <div class="header-actions">
         <div class="status-pill is-clear" id="status-pill" role="status" aria-live="polite">
           <span class="status-dot"></span>
-          <span id="status-text">Clear of Tolerance Zone</span>
+          <span id="status-text">Clear &amp; Verified</span>
         </div>
         <div class="unit-toggle" role="group" aria-label="Unit system">
           <button type="button" id="btn-unit-us" class="is-active" data-unit="us">US</button>
@@ -56,104 +64,113 @@
       </div>
     </header>
 
-    <!-- Primary Telemetry Strip (single compact row on mobile) -->
-    <aside class="telemetry-strip" aria-label="Live utility clearance telemetry">
+    <!-- Primary Telemetry Strip -->
+    <aside class="telemetry-strip" aria-label="Live SUE utility clash telemetry">
       <div class="metric">
-        <span class="metric-label"><span class="lbl-full">Min Gap to Line</span><span class="lbl-short">GAP</span></span>
-        <span class="metric-value" id="metric-gap">-- ft</span>
+        <span class="metric-label"><span class="lbl-full">SUE Level</span><span class="lbl-short">SUE</span></span>
+        <span class="metric-value" id="metric-sue">QL-A</span>
       </div>
       <div class="metric">
-        <span class="metric-label"><span class="lbl-full">Nearest Utility</span><span class="lbl-short">LINE</span></span>
-        <span class="metric-value" id="metric-utility">--</span>
+        <span class="metric-label"><span class="lbl-full">24" RCP Invert</span><span class="lbl-short">INV</span></span>
+        <span class="metric-value" id="metric-invert">9.8 ft</span>
       </div>
       <div class="metric">
-        <span class="metric-label"><span class="lbl-full">Dig Depth</span><span class="lbl-short">DEPTH</span></span>
-        <span class="metric-value" id="metric-depth">-- ft</span>
+        <span class="metric-label"><span class="lbl-full">Closest Pipe</span><span class="lbl-short">NEAR</span></span>
+        <span class="metric-value" id="metric-closest">--</span>
       </div>
       <div class="metric">
-        <span class="metric-label"><span class="lbl-full">Buffer Zone</span><span class="lbl-short">BUF</span></span>
-        <span class="metric-value" id="metric-buffer">-- ft</span>
+        <span class="metric-label"><span class="lbl-full">Vert. Uncert.</span><span class="lbl-short">UNC</span></span>
+        <span class="metric-value" id="metric-unc">±0.1 ft</span>
       </div>
       <div class="metric">
-        <span class="metric-label"><span class="lbl-full">Pothole Status</span><span class="lbl-short">VAC</span></span>
-        <span class="metric-value" id="metric-vac">ON</span>
+        <span class="metric-label"><span class="lbl-full">Trench Sta.</span><span class="lbl-short">STA</span></span>
+        <span class="metric-value" id="metric-sta">74%</span>
       </div>
     </aside>
 
-    <!-- Interactive Control Panel (compact bottom sheet on mobile) -->
+    <!-- Interactive Control Panel -->
     <section class="control-panel" id="control-panel" aria-label="Simulation controls">
       <div class="panel-section">
         <div class="section-label">Scenarios</div>
         <div class="preset-row">
-          <button type="button" class="preset-btn is-active" data-preset="pothole">Pothole</button>
-          <button type="button" class="preset-btn" data-preset="tight">Tight Dig</button>
-          <button type="button" class="preset-btn" data-preset="strike">Blind Hit</button>
+          <button type="button" class="preset-btn is-active" data-preset="qla">QL-A Clear</button>
+          <button type="button" class="preset-btn" data-preset="blind">Blind QL-B</button>
+          <button type="button" class="preset-btn" data-preset="strike">Water Strike</button>
         </div>
       </div>
 
       <div class="panel-section">
         <div class="control-row">
           <div class="control-head">
-            <label for="ctrl-depth">Excavation Depth</label>
-            <span class="ctrl-val" id="val-depth">2.5 ft</span>
+            <label for="ctrl-sue">ASCE 38-22 SUE Level</label>
+            <span class="ctrl-val" id="val-sue">QL-A</span>
           </div>
-          <input id="ctrl-depth" type="range" min="0.5" max="10.0" step="0.25" value="2.5" />
+          <select id="ctrl-sue" class="ctrl-select">
+            <option value="QL-A" selected>QL-A — Hydrovac Potholed (±0.1 ft)</option>
+            <option value="QL-B">QL-B — 811 Surface Paint (±1.1 ft)</option>
+            <option value="QL-D">QL-D — Records Only (±1.5 ft)</option>
+          </select>
         </div>
 
         <div class="control-row">
           <div class="control-head">
-            <label for="ctrl-offset">Bucket Lateral Offset</label>
-            <span class="ctrl-val" id="val-offset">-3.0 ft</span>
+            <label for="ctrl-invert">New 24" RCP Invert Depth</label>
+            <span class="ctrl-val" id="val-invert">9.8 ft</span>
           </div>
-          <input id="ctrl-offset" type="range" min="-8.0" max="8.0" step="0.25" value="-3.0" />
+          <input id="ctrl-invert" type="range" min="3.5" max="11.5" step="0.1" value="9.8" />
         </div>
 
         <div class="control-row">
           <div class="control-head">
-            <label for="ctrl-station">Trench Station</label>
-            <span class="ctrl-val" id="val-station">0.0 ft</span>
+            <label for="ctrl-sta">Excavation Station</label>
+            <span class="ctrl-val" id="val-sta">74%</span>
           </div>
-          <input id="ctrl-station" type="range" min="-7.0" max="7.0" step="0.25" value="0" />
+          <input id="ctrl-sta" type="range" min="10" max="96" step="1" value="74" />
         </div>
 
         <div class="control-row">
           <div class="control-head">
-            <label for="ctrl-buffer">Tolerance Buffer</label>
-            <span class="ctrl-val" id="val-buffer">2.0 ft</span>
+            <label for="ctrl-clear">Min Vertical Clearance Ref</label>
+            <span class="ctrl-val" id="val-clear">1.0 ft</span>
           </div>
-          <input id="ctrl-buffer" type="range" min="0.5" max="3.5" step="0.25" value="2.0" />
+          <input id="ctrl-clear" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-label">Camera View</div>
+        <div class="preset-row">
+          <button type="button" class="cam-btn is-active" data-cam="overview">Overview</button>
+          <button type="button" class="cam-btn" data-cam="profile">Cutaway</button>
+          <button type="button" class="cam-btn" data-cam="trench">Trench</button>
         </div>
       </div>
 
       <div class="panel-section toggles-grid">
         <label class="toggle-chip">
           <input type="checkbox" id="chk-xray" checked />
-          <span>X-Ray Slab</span>
+          <span>X-Ray Soil</span>
         </label>
         <label class="toggle-chip">
-          <input type="checkbox" id="chk-pothole" checked />
-          <span>Hydrovac</span>
+          <input type="checkbox" id="chk-shoring" checked />
+          <span>Shoring &amp; Hangers</span>
         </label>
         <label class="toggle-chip">
-          <input type="checkbox" id="chk-buffers" checked />
-          <span>Buffers</span>
-        </label>
-        <label class="toggle-chip">
-          <input type="checkbox" id="chk-rain" checked />
-          <span>Night Drizzle</span>
+          <input type="checkbox" id="chk-tags" checked />
+          <span>3D Labels</span>
         </label>
       </div>
 
       <div class="apwa-legend" aria-label="APWA color legend">
-        <span><i style="background:#ef4444"></i>Elec</span>
-        <span><i style="background:#f5c542"></i>Gas</span>
-        <span><i style="background:#3898ec"></i>Water</span>
-        <span><i style="background:#37b86a"></i>Sewer</span>
-        <span><i style="background:#f28336"></i>Fiber</span>
+        <span><i style="background:#E54238"></i>Elec</span>
+        <span><i style="background:#F0882C"></i>Fiber</span>
+        <span><i style="background:#F2C529"></i>Gas</span>
+        <span><i style="background:#2E8CE6"></i>Water</span>
+        <span><i style="background:#36B368"></i>Sewer</span>
       </div>
 
       <div class="panel-note" id="panel-advisory">
-        Adjust excavation depth, bucket offset, and hydrovac potholing to inspect APWA utility clearances beneath an active night corridor.
+        Adjust proposed 24" RCP storm pipe invert, excavation station, and SUE quality level (QL-D / QL-B / QL-A) to inspect vertical utility conflicts.
       </div>
     </section>
 
@@ -222,8 +239,7 @@
     <!-- Discreet Info / Disclaimer & Credit Footer -->
     <footer class="hud-footer">
       <span class="footer-copy">
-        <strong>Educational visualization only</strong> — not for locate verification, excavation sign-off, or PE design.
-        Always contact 811 and follow utility owner requirements.
+        <strong>Educational visualization only</strong> — not for SUE certification, 811 clearance, or PE sign-off. Always verify locates per state law &amp; EOR.
         <span class="footer-credit">· Created by Julian Gomez</span>
       </span>
       <span class="footer-right">
